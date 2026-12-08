@@ -1,0 +1,261 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AgriScan AI — 7,800+ Plant Species Identifier</title>
+  <script src="https://cdn.jsdelivr.net/npm/onnxruntime-web/dist/ort.min.js"></script>
+  <style>
+    :root {
+      --bg-gradient: linear-gradient(135deg, #eef5f0 0%, #dcebe0 100%);
+      --card-bg: #ffffff;
+      --primary: #2d6a4f;
+      --primary-hover: #1b4332;
+      --accent: #40916c;
+      --accent-soft: #d8f3dc;
+      --text-main: #1b2620;
+      --text-muted: #5c7165;
+      --border-dashed: #95d5b2;
+      --bar-track: #edf4ef;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg-gradient);
+      color: var(--text-main);
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+    }
+    .container {
+      background: var(--card-bg);
+      width: 100%;
+      max-width: 480px;
+      border-radius: 24px;
+      padding: 28px 24px;
+      box-shadow: 0 16px 36px rgba(27, 67, 50, 0.08);
+      border: 1px solid rgba(149, 213, 178, 0.4);
+    }
+    header { text-align: center; margin-bottom: 22px; }
+    .badge {
+      display: inline-block;
+      background: var(--accent-soft);
+      color: var(--primary);
+      font-size: 0.75rem;
+      font-weight: 700;
+      letter-spacing: 0.05em;
+      text-transform: uppercase;
+      padding: 4px 12px;
+      border-radius: 999px;
+      margin-bottom: 8px;
+    }
+    h1 {
+      font-size: 1.6rem;
+      color: var(--primary-hover);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+    }
+    .subtitle { font-size: 0.92rem; color: var(--text-muted); margin-top: 6px; line-height: 1.4; }
+    .upload-zone {
+      border: 2px dashed var(--border-dashed);
+      background: #f8fbf9;
+      border-radius: 18px;
+      padding: 24px 16px;
+      text-align: center;
+      transition: all 0.2s ease;
+    }
+    .upload-zone.dragover { background: var(--accent-soft); border-color: var(--primary); }
+    .upload-icon { font-size: 2.2rem; margin-bottom: 8px; display: block; }
+    .upload-text { font-size: 0.95rem; font-weight: 600; color: var(--text-main); margin-bottom: 4px; }
+    .upload-hint { font-size: 0.8rem; color: var(--text-muted); margin-bottom: 16px; }
+    .btn-group { display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; }
+    .btn {
+      display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+      padding: 11px 18px; border-radius: 12px; font-size: 0.9rem; font-weight: 600;
+      cursor: pointer; border: none; transition: transform 0.1s ease, background 0.2s ease;
+    }
+    .btn:active { transform: scale(0.98); }
+    .btn-primary { background: var(--primary); color: #ffffff; }
+    .btn-primary:hover { background: var(--primary-hover); }
+    .btn-secondary { background: var(--accent-soft); color: var(--primary-hover); }
+    .btn-reset {
+      width: 100%; margin-top: 18px; background: #f1f6f3;
+      color: var(--primary); border: 1px solid #d5e6dc;
+    }
+    input[type="file"] { display: none; }
+    .preview-box { display: none; margin-top: 18px; text-align: center; }
+    .preview-box img {
+      width: 100%; max-height: 260px; object-fit: cover;
+      border-radius: 16px; border: 2px solid #e2eee7;
+    }
+    .status { margin-top: 16px; text-align: center; font-size: 0.9rem; font-weight: 600; color: var(--primary); }
+    .results { margin-top: 16px; display: flex; flex-direction: column; gap: 12px; }
+    .result-item {
+      background: #f9fcfa; border: 1px solid #e3efe8;
+      border-radius: 14px; padding: 10px 14px;
+    }
+    .result-header {
+      display: flex; justify-content: space-between; align-items: center;
+      margin-bottom: 6px; font-size: 0.95rem; font-weight: 700; color: var(--text-main);
+    }
+    .result-pct { color: var(--primary); font-variant-numeric: tabular-nums; }
+    .bar-track { width: 100%; height: 10px; background: var(--bar-track); border-radius: 999px; overflow: hidden; }
+    .bar-fill {
+      height: 100%; background: linear-gradient(90deg, var(--accent), var(--primary));
+      border-radius: 999px; width: 0%; transition: width 0.5s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    .result-item.top-match { background: #f0f9f3; border-color: var(--border-dashed); }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <span class="badge" id="speciesBadge">Pl@ntNet Botanical AI</span>
+      <h1>🌿 AgriScan AI</h1>
+      <p class="subtitle">Identify leaves, flowers, fruits, and stems across thousands of plant species.</p>
+    </header>
+
+    <div class="upload-zone" id="dropZone">
+      <span class="upload-icon">🌱</span>
+      <div class="upload-text">Drop your plant photo here</div>
+      <div class="upload-hint">Works on leaves, flowers, fruits, and bark</div>
+      <div class="btn-group">
+        <label class="btn btn-primary" for="cameraInput">📷 Take Photo</label>
+        <label class="btn btn-secondary" for="galleryInput">🖼️ Choose File</label>
+      </div>
+      <input type="file" id="cameraInput" accept="image/*" capture="environment" />
+      <input type="file" id="galleryInput" accept="image/*" />
+    </div>
+
+    <div class="preview-box" id="previewBox">
+      <img id="previewImg" alt="Uploaded plant preview" />
+    </div>
+
+    <div class="status" id="status">Loading Pl@ntNet AI & species database...</div>
+    <div class="results" id="results"></div>
+    <button class="btn btn-reset" id="resetBtn" style="display: none;">🔄 Scan Another Plant</button>
+  </div>
+
+  <script>
+    let session = null;
+    let meta = null;
+
+    const statusEl = document.getElementById("status");
+    const resultsEl = document.getElementById("results");
+    const previewBox = document.getElementById("previewBox");
+    const previewImg = document.getElementById("previewImg");
+    const dropZone = document.getElementById("dropZone");
+    const resetBtn = document.getElementById("resetBtn");
+
+    function softmax(logits) {
+      const maxLogit = Math.max(...logits);
+      const exps = logits.map((v) => Math.exp(v - maxLogit));
+      const sum = exps.reduce((a, b) => a + b, 0);
+      return exps.map((v) => v / sum);
+    }
+
+    (async () => {
+      try {
+        const res = await fetch("./species_data.json");
+        meta = await res.json();
+        document.getElementById("speciesBadge").innerText = `${meta.labels.length.toLocaleString()} Botanical Species`;
+        session = await ort.InferenceSession.create("./plant_model.onnx");
+        statusEl.innerText = "✅ Ready! Take a photo or upload a plant image.";
+      } catch (err) {
+        statusEl.innerText = "⚠️ Error loading model files. Ensure plant_model.onnx & species_data.json are uploaded.";
+        console.error(err);
+      }
+    })();
+
+    function handleFile(file) {
+      if (!file || !session || !meta) return;
+      previewImg.src = URL.createObjectURL(file);
+      previewBox.style.display = "block";
+      dropZone.style.display = "none";
+      resultsEl.innerHTML = "";
+      statusEl.innerText = "🔍 Analyzing plant morphology...";
+
+      previewImg.onload = async () => {
+        const S = meta.img_size;
+        const canvas = document.createElement("canvas");
+        canvas.width = S;
+        canvas.height = S;
+        const ctx = canvas.getContext("2d");
+
+        const minSide = Math.min(previewImg.naturalWidth, previewImg.naturalHeight);
+        const sx = (previewImg.naturalWidth - minSide) / 2;
+        const sy = (previewImg.naturalHeight - minSide) / 2;
+        ctx.drawImage(previewImg, sx, sy, minSide, minSide, 0, 0, S, S);
+
+        const imgData = ctx.getImageData(0, 0, S, S).data;
+        const plane = S * S;
+        const chw = new Float32Array(3 * plane);
+
+        for (let i = 0; i < plane; i++) {
+          const r = imgData[i * 4] / 255.0;
+          const g = imgData[i * 4 + 1] / 255.0;
+          const b = imgData[i * 4 + 2] / 255.0;
+          chw[i] = (r - meta.mean[0]) / meta.std[0];
+          chw[plane + i] = (g - meta.mean[1]) / meta.std[1];
+          chw[2 * plane + i] = (b - meta.mean[2]) / meta.std[2];
+        }
+
+        const tensor = new ort.Tensor("float32", chw, [1, 3, S, S]);
+        const outputs = await session.run({ [session.inputNames[0]]: tensor });
+        const logits = Array.from(outputs[session.outputNames[0]].data);
+        const probs = softmax(logits);
+
+        const top5 = probs
+          .map((prob, idx) => ({ name: meta.labels[idx], prob }))
+          .sort((a, b) => b.prob - a.prob)
+          .slice(0, 5);
+
+        statusEl.innerText = "Top 5 Identified Matches";
+        resultsEl.innerHTML = top5
+          .map((item, index) => {
+            const pct = (item.prob * 100).toFixed(1);
+            return `
+              <div class="result-item ${index === 0 ? "top-match" : ""}">
+                <div class="result-header">
+                  <span>${index === 0 ? "🏆 " : ""}<em>${item.name}</em></span>
+                  <span class="result-pct">${pct}%</span>
+                </div>
+                <div class="bar-track">
+                  <div class="bar-fill" style="width: ${pct}%"></div>
+                </div>
+              </div>
+            `;
+          })
+          .join("");
+
+        resetBtn.style.display = "inline-flex";
+      };
+    }
+
+    document.getElementById("cameraInput").addEventListener("change", (e) => handleFile(e.target.files[0]));
+    document.getElementById("galleryInput").addEventListener("change", (e) => handleFile(e.target.files[0]));
+
+    dropZone.addEventListener("dragover", (e) => { e.preventDefault(); dropZone.classList.add("dragover"); });
+    dropZone.addEventListener("dragleave", () => dropZone.classList.remove("dragover"));
+    dropZone.addEventListener("drop", (e) => {
+      e.preventDefault();
+      dropZone.classList.remove("dragover");
+      if (e.dataTransfer.files.length) handleFile(e.dataTransfer.files[0]);
+    });
+
+    resetBtn.addEventListener("click", () => {
+      previewBox.style.display = "none";
+      resultsEl.innerHTML = "";
+      resetBtn.style.display = "none";
+      dropZone.style.display = "block";
+      document.getElementById("cameraInput").value = "";
+      document.getElementById("galleryInput").value = "";
+      statusEl.innerText = "✅ Ready! Take a photo or upload a plant image.";
+    });
+  </script>
+</body>
+</html>
